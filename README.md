@@ -1,0 +1,74 @@
+# HomeWorth Price Estimator
+
+A leakage-safe scikit-learn pipeline that estimates the median house value of a California district and proves it beats a simple baseline.
+
+## 1. Problem framing
+
+| Question | Answer |
+|---|---|
+| Target | The median house value of a district (MedHouseVal) |
+| Unit of analysis | One district (one census block group), not one house |
+| Features | MedInc, HouseAge, AveRooms, AveBedrms, Population, AveOccup, Latitude, Longitude, house_age_group, lat_zone |
+| Success metric | RMSE in dollars (value x 100,000), lower is better. Supporting: MAE and R-squared |
+| Target unit | Units of $100,000, so 2.5 = $250,000 |
+| Baseline | Mean of the training target (DummyRegressor) |
+
+> Note: any price band is built from the target for error analysis only. It is never a feature.
+
+## 2. Acceptance checklist
+
+- [ ] Test RMSE at least 20% lower than the baseline on the same test set
+- [ ] Test set used exactly once, at the end
+- [ ] Every fitted step inside one Pipeline
+- [ ] Two runs print identical metrics
+- [ ] Reloaded model gives identical predictions
+
+## 3. Repository plan
+
+```text
+homeworth/
+  house_price_pipeline.py   # the whole experiment
+  config.json               # every setting: seed, split, grid
+  check_model.py            # reloads the model, checks predictions
+  requirements.txt          # pinned packages
+  README.md                 # this file
+  runs/<run_name>/          # model, metrics.json, residual plot PNG
+```
+
+## 4. Build order
+
+1. load_data
+2. add_rule_columns
+3. add_missing_values
+4. split_data
+5. baseline
+6. build_pipeline
+7. compare_models
+8. tune_model
+9. analyse_errors
+10. final_test
+11. save_run
+
+## 5. Main decisions
+
+- RMSE is in the target's units: x 100,000 gives dollars.
+- Split first: the test set is set aside before anything learns from data.
+- Every learning step lives inside one Pipeline, so cross-validation fits it on training folds only.
+- All models are compared on the same KFold folds.
+
+## 6. Setup
+
+```bash
+# Windows (PowerShell)
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+
+# macOS / Linux
+python3 -m venv .venv
+source .venv/bin/activate
+
+# All systems, with (.venv) active
+pip install -r requirements.txt
+```
+
+Run every script from inside `homeworth/`.
