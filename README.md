@@ -39,7 +39,7 @@ homeworth/
 
 1. load_data
 2. add_rule_columns
-3. add_missing_values
+3. add_simulated_gaps
 4. split_data
 5. baseline
 6. build_pipeline
@@ -55,6 +55,8 @@ homeworth/
 - Split first: the test set is set aside before anything learns from data.
 - Every learning step lives inside one Pipeline, so cross-validation fits it on training folds only.
 - All models are compared on the same KFold folds.
+- house_age_group and lat_zone use fixed thresholds we chose, so they are safe before the split.
+- The ~3% gaps in AveBedrms and lat_zone are simulated for practice, in random rows; real gaps usually have a cause.
 
 ## 6. Setup
 
