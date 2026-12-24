@@ -5,6 +5,12 @@ import json
 import numpy as np
 import pandas as pd
 from sklearn.datasets import fetch_california_housing
+from sklearn.model_selection import train_test_split
+
+TARGET = "MedHouseVal"
+NUMERIC_COLS = ["MedInc", "HouseAge", "AveRooms", "AveBedrms",
+                "Population", "AveOccup", "Latitude", "Longitude"]
+CATEGORICAL_COLS = ["house_age_group", "lat_zone"]
 
 AGE_BINS = [-np.inf, 15, 35, np.inf]
 AGE_LABELS = ["new", "mid", "old"]
@@ -21,6 +27,21 @@ def load_config(path="config.json"):
 def set_seed(seed):
     """Fix NumPy's random generator so every run gives the same numbers."""
     np.random.seed(seed)
+
+
+def split_features_target(df):
+    """Separate y from X."""
+    y = df[TARGET]
+    X = df.drop(columns=[TARGET])
+    assert list(X.columns) == NUMERIC_COLS + CATEGORICAL_COLS, "Unexpected feature columns"
+    return X, y
+
+
+def split_data(X, y, config):
+    """Return X_train, X_test, y_train, y_test."""
+    return train_test_split(
+        X, y, test_size=config["test_size"], random_state=config["seed"]
+    )
 
 
 def load_data():
@@ -89,6 +110,16 @@ def main():
     print(missing)
     print("Missing %:")
     print((missing / len(df) * 100).round(2))
+
+    X, y = split_features_target(df)
+    X_train, X_test, y_train, y_test = split_data(X, y, config)
+
+    # ----- SPLIT LINE -----
+    # Nothing below this line may be fitted on X_test.
+    # The test set is opened once, in the final test.
+    print("X_train:", X_train.shape, "X_test:", X_test.shape)
+    print("y_train:", y_train.shape, "y_test:", y_test.shape)
+    print("First test rows:", X_test.index[:3].tolist())
 
 
 if __name__ == "__main__":
