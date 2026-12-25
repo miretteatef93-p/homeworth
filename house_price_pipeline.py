@@ -43,6 +43,56 @@ def set_seed(seed):
     np.random.seed(seed)
 
 
+def leakage_demo(config):
+    """DELIBERATE MISTAKE FOR TEACHING ONLY.
+
+    Fits the imputer and the scaler on ALL rows before cross-validation,
+    then compares the score with the same steps inside a Pipeline.
+    It prints the numbers only and returns
+    nothing, so no object from here can reach the final model."""
+    data = fetch_california_housing(as_frame=True)
+    X = data.data
+    y = data.target
+    # Same idea as the project: about 3% missing values, seeded
+    rng = np.random.default_rng(config["seed"])
+    X = X.mask(rng.random(X.shape) < 0.03)
+    numeric_cols = list(X.columns)
+
+    # Split first
+    X_train, X_test, y_train, _ = train_test_split(
+        X, y, test_size=config["test_size"], random_state=config["seed"])
+
+    # One shared cv and one Ridge setting for BOTH versions
+    cv = KFold(n_splits=config["n_splits"], shuffle=True, random_state=config["seed"])
+    alpha = 1.0
+
+    # LEAKY (teaching only): imputer and scaler fitted on ALL rows
+    leaky_cols = numeric_cols
+    X_all = pd.concat([X_train, X_test])
+    imputer = SimpleImputer(strategy="median").fit(X_all[leaky_cols])
+    scaler = StandardScaler().fit(imputer.transform(X_all[leaky_cols]))
+    X_train_leaky = scaler.transform(imputer.transform(X_train[leaky_cols]))
+    leaky_scores = cross_val_score(Ridge(alpha=alpha), X_train_leaky, y_train, cv=cv,
+                                   scoring="neg_root_mean_squared_error")
+    leaky_rmse = -leaky_scores.mean()
+
+    # SAFE: same columns, same Ridge, same folds, fitted inside a Pipeline
+    safe_pipe = Pipeline([
+        ("impute", SimpleImputer(strategy="median")),
+        ("scale", StandardScaler()),
+        ("model", Ridge(alpha=alpha)),
+    ])
+    safe_scores = cross_val_score(safe_pipe, X_train[numeric_cols], y_train, cv=cv,
+                                  scoring="neg_root_mean_squared_error")
+    safe_rmse = -safe_scores.mean()
+
+    gap = safe_rmse - leaky_rmse
+    print(f"Leakage demo (teaching only): numeric columns, Ridge alpha={alpha}")
+    print(f"Leaky CV RMSE: {leaky_rmse:.4f} (about ${leaky_rmse * 100_000:,.0f})")
+    print(f"Safe CV RMSE:  {safe_rmse:.4f} (about ${safe_rmse * 100_000:,.0f})")
+    print(f"Gap (safe - leaky): {gap:.4f} (about ${gap * 100_000:,.0f})")
+
+
 def build_pipeline(preprocessor, seed):
     """Chain the preprocessor and Ridge so every fitted step stays inside one Pipeline."""
     return Pipeline([
@@ -156,6 +206,7 @@ def main():
     config = load_config()
     set_seed(config["seed"])
     print("Config:", config)
+    leakage_demo(config)  # teaching demo: prints numbers only
     cv = make_cv(config)
     results = []
     df = load_data()

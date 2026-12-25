@@ -74,3 +74,16 @@ pip install -r requirements.txt
 ```
 
 Run every script from inside `homeworth/`.
+
+## 7. Leakage demonstration
+
+`leakage_demo()` in `house_price_pipeline.py` fits the imputer and the scaler on all rows, then compares the CV RMSE with the same steps inside a Pipeline.
+Columns, Ridge alpha and folds are the same in both versions. Only where the imputer and the scaler are fitted changes.
+
+| Version | CV RMSE (x $100,000) | Dollars |
+|---|---|---|
+| Leaky (fitted on all rows) | 0.7651 | $76,515 |
+| Safe (fitted inside the Pipeline) | 0.7650 | $76,500 |
+| Gap (safe - leaky) | -0.0001 | $-15 |
+
+The gap is tiny here. We still trust the safe number: nothing from outside the training folds was used to get it. Other steps, such as feature selection before the split, can leak much more.
