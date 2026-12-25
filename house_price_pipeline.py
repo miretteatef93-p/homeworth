@@ -4,7 +4,11 @@ import json
 
 import numpy as np
 import pandas as pd
+import matplotlib.pyplot as plt
 from sklearn.datasets import fetch_california_housing
+from sklearn.base import clone
+from sklearn.metrics import root_mean_squared_error
+from sklearn.model_selection import cross_val_predict
 from sklearn.model_selection import GridSearchCV
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
@@ -42,6 +46,40 @@ def load_config(path="config.json"):
 def set_seed(seed):
     """Fix NumPy's random generator so every run gives the same numbers."""
     np.random.seed(seed)
+
+
+def analyse_errors(model, X_train, y_train, cv):
+    """Compute out-of-fold residuals on the training set and verify RMSE."""
+    oof_pred = cross_val_predict(clone(model), X_train, y_train, cv=cv)
+    errors = pd.DataFrame(
+        {
+            "actual": y_train,
+            "predicted": oof_pred,
+            # Sign convention: residual = actual - predicted (positive = under-predicted)
+            "residual": y_train - oof_pred,
+        },
+        index=y_train.index,
+    )
+    print(errors.head())
+    rmse_numpy = np.sqrt(np.mean(errors["residual"] ** 2))
+    rmse_sklearn = root_mean_squared_error(y_train, oof_pred)
+    print(f"Out-of-fold RMSE (NumPy):        {rmse_numpy:.6f}")
+    print(f"Out-of-fold RMSE (scikit-learn): {rmse_sklearn:.6f}")
+    print(f"Out-of-fold RMSE in dollars:     ${rmse_numpy * 100_000:,.0f}")
+    return errors
+
+
+def plot_residuals(errors, path="residuals_vs_predicted.png"):
+    """Save a residuals-versus-predicted scatter plot."""
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.scatter(errors["predicted"], errors["residual"], s=5, alpha=0.3)
+    ax.axhline(0, color="red", linewidth=1)
+    ax.set_title("Out-of-fold residuals vs predicted value (training set)")
+    ax.set_xlabel("Predicted median house value ($100,000)")
+    ax.set_ylabel("Residual = actual - predicted ($100,000)")
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved {path}")
 
 
 def count_fits(param_grid, n_splits):
@@ -350,6 +388,9 @@ def main():
     print(f"Gap: {gap:.3f}  Spread: {spread:.3f}  Candidate to tune: {chosen}")
 
     search = tune_model(ridge_pipe, X_train, y_train, cv, config)
+    print(f"Tuned CV RMSE (mean of {config['n_splits']} folds): {-search.best_score_:.4f}")
+    errors = analyse_errors(search.best_estimator_, X_train, y_train, cv)
+    plot_residuals(errors)
 
 
 if __name__ == "__main__":
