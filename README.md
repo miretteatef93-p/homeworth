@@ -2,6 +2,8 @@
 
 A leakage-safe scikit-learn pipeline that estimates the median house value of a California district and proves it beats a simple baseline.
 
+It estimates 1990 district medians: a practice model, not a pricing tool.
+
 ## 1. Problem framing
 
 | Question | Answer |
@@ -23,7 +25,7 @@ A leakage-safe scikit-learn pipeline that estimates the median house value of a 
 - [ ] Two runs print identical metrics
 - [ ] Reloaded model gives identical predictions
 
-## 3. Repository plan
+## 3. Project structure
 
 ```text
 homeworth/
@@ -32,7 +34,10 @@ homeworth/
   check_model.py            # reloads the model, checks predictions
   requirements.txt          # pinned packages
   README.md                 # this file
-  runs/<run_name>/          # model, metrics.json, residual plot PNG
+  residuals_vs_predicted.png  # residual plot (section 11)
+  runs/<run_name>/          # one folder per run
+    model.joblib            # the fitted Pipeline
+    metrics.json            # config, CV and test metrics
 ```
 
 ## 4. Build order
@@ -75,45 +80,16 @@ pip install -r requirements.txt
 
 Run every script from inside `homeworth/`.
 
-## 7. Leakage demonstration
+### Run and reproduce
 
-`leakage_demo()` in `house_price_pipeline.py` fits the imputer and the scaler on all rows, then compares the CV RMSE with the same steps inside a Pipeline.
-Columns, Ridge alpha and folds are the same in both versions. Only where the imputer and the scaler are fitted changes.
-
-| Version | CV RMSE (x $100,000) | Dollars |
-|---|---|---|
-| Leaky (fitted on all rows) | 0.7651 | $76,515 |
-| Safe (fitted inside the Pipeline) | 0.7650 | $76,500 |
-| Gap (safe - leaky) | -0.0001 | $-15 |
-
-The gap is tiny here. We still trust the safe number: nothing from outside the training folds was used to get it. Other steps, such as feature selection before the split, can leak much more.
-
-## 8. Error analysis
-
-Computed from out-of-fold predictions on the 16,512 training rows only. The test set is not used here.
-
-Residual = actual - predicted, in dollars. A positive bias means the model under-predicts.
-
-### Errors by lat_zone
-
-```text
-             n  MAE_usd  bias_usd trust
-lat_zone                               
-missing    484  62576.0  -25762.0    ok
-south     8459  54987.0    1500.0    ok
-north     4800  51740.0      76.0    ok
-central   2769  45869.0     -62.0    ok
+```bash
+# Windows, macOS and Linux: the same commands once (.venv) is active
+python house_price_pipeline.py   # prints every number in sections 7 to 9
+python house_price_pipeline.py   # run it again: the numbers must be identical
+python check_model.py            # reloads the saved model, checks predictions
 ```
 
-### Finding
-
-Finding: the weakest lat_zone is 'missing', with an MAE of $62,576.
-On average the model over-predicts this segment by $25,762.
-It has n = 484 training rows, which is large enough to trust.
-
-price_band is built from the target for this analysis only. It is never a model feature.
-
-## 9. Predict a new district
+### Predict a new district
 
 Run the demo after `python house_price_pipeline.py` has saved the model:
 
@@ -128,3 +104,97 @@ The row must follow these rules:
 - An unseen category becomes all zeros.
 
 These predictions need a human review before any decision.
+
+Every number below was copied from a fresh run of `house_price_pipeline.py`.
+
+## 7. Results (5-fold CV on the training set)
+
+All models are scored on the same 5 KFold folds (shuffle=True, random_state = seed from config.json).
+RMSE is in dollars: the target x 100,000.
+Spread = standard deviation of the RMSE across the 5 folds.
+
+| Model | Mean CV RMSE | Spread (std) |
+|---|---|---|
+| Baseline: DummyRegressor (mean) | $115,617 | $1,216 |
+| Ridge | $72,345 | $2,386 |
+| Ridge + PolynomialFeatures (degree 2) | $124,411 | $104,986 |
+
+## 8. Tuning (GridSearchCV over the whole Pipeline)
+
+- Grid: model__alpha in [0.01, 0.1, 1, 10, 100, 1000], prep__num__poly__degree in [1, 2], on the same 5 folds
+- best_params_: {'model__alpha': 10, 'prep__num__poly__degree': 1}
+- Best CV RMSE: $72,345
+- Edge check: alpha 10 is inside the grid, not at either edge, so the range was wide enough.
+
+## 9. Final test (test set used once)
+
+| Model | Test RMSE |
+|---|---|
+| Baseline: DummyRegressor (mean) | $114,486 |
+| Tuned Ridge (alpha 10, degree 1) | $73,449 |
+
+Improvement: (114,486 - 73,449) / 114,486 = 35.8% (target: at least 20%).
+RMSE was recomputed by hand with NumPy and matches the script.
+
+## 10. Leakage demonstration
+
+`leakage_demo()` in `house_price_pipeline.py` fits the imputer and the scaler on all rows, then compares the CV RMSE with the same steps inside a Pipeline.
+Columns, Ridge alpha and folds are the same in both versions. Only where the imputer and the scaler are fitted changes.
+
+| Version | CV RMSE (x $100,000) | Dollars |
+|---|---|---|
+| Leaky (fitted on all rows) | 0.7651 | $76,515 |
+| Safe (fitted inside the Pipeline) | 0.7650 | $76,500 |
+| Gap (safe - leaky) | -0.0001 | $-15 |
+
+The gap is small ($15) because the imputer and the scaler learn only a median, a mean and a standard deviation per column, and these barely change when more rows are added. The leaky number is still not honest: validation and test rows helped fit them. Steps that learn more from the data can open a much larger gap. Only the safe number is reported.
+
+## 11. Error analysis
+
+Computed from out-of-fold predictions on the 16,512 training rows only. The test set is not used here.
+
+Residual = actual - predicted, in dollars. A positive bias means the model under-predicts.
+
+![Residuals versus predicted](residuals_vs_predicted.png)
+
+### Errors by lat_zone
+
+```text
+             n  MAE_usd  bias_usd trust
+lat_zone                               
+missing    484  62576.0  -25762.0    ok
+south     8459  54987.0    1500.0    ok
+north     4800  51740.0      76.0    ok
+central   2769  45869.0     -62.0    ok
+```
+
+### Finding
+
+Exploratory, from training out-of-fold errors only:
+- The weakest lat_zone is 'missing', with an MAE of $62,576 (n = 484): the model over-predicts it by $25,762 on average.
+- The largest errors are districts at the target cap of $500,001 (786 training rows): the model under-predicts them by $110,238 on average.
+- To validate next: compare errors by price_band with and without the capped rows.
+
+price_band is built from the target for this analysis only. It is never a model feature.
+
+## 12. Leakage audit
+
+| Learning step | Where it is fitted | Evidence |
+|---|---|---|
+| SimpleImputer | Inside the Pipeline | The printed Pipeline shows it in the prep step; cross_val_score and GridSearchCV receive the whole Pipeline |
+| StandardScaler | Inside the Pipeline | Scaler mean_ [MedInc] 3.880754 = X_train mean, not the all-rows mean (3.870671) |
+| OneHotEncoder | Inside the Pipeline (prep step) | Categories are learned in fit; handle_unknown='ignore' lets the incomplete-row helper predict an unseen category |
+| OrdinalEncoder | Inside the Pipeline (prep step) | Fixed order new, mid, old in the printed Pipeline |
+| PolynomialFeatures | Inside the Pipeline (prep step) | Step name poly in the printed Pipeline |
+| Ridge | Last Pipeline step (model) | Fitted only through Pipeline.fit |
+| GridSearchCV | Training set only, same 5 folds | Grid names use step__parameter (model__alpha), so the whole Pipeline is refitted in every fold |
+| Test set | Used once, in section 9 | main() gives X_test only to final_test, after tuning |
+
+## 13. Limitations
+
+- Data from the 1990 US census: the model estimates 1990 district medians, not today's prices.
+- One row is a district (census block group), not an individual house.
+- The target is capped at $500,001, so the model cannot learn values above it.
+- The missing values (about 3%) are simulated with a seeded generator, not real gaps.
+- One simple model family: Ridge regression (tuning chose degree 1, so no polynomial features).
+- No deployment, monitoring or retraining: a practice model run from scripts.
