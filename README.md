@@ -198,3 +198,22 @@ price_band is built from the target for this analysis only. It is never a model 
 - The missing values (about 3%) are simulated with a seeded generator, not real gaps.
 - One simple model family: Ridge regression (tuning chose degree 1, so no polynomial features).
 - No deployment, monitoring or retraining: a practice model run from scripts.
+
+## 14. AI review log
+
+- Suggestion: set model__alpha to 1000, because some features are strongly correlated.
+- Assistant: ChatGPT, given this project's code only (no data, no private files)
+- Question: the six-question leakage checklist, then "suggest one change that could lower the CV RMSE"
+- Checklist answers: every quoted line was checked; the "no" to 1 and 2 points at the leakage demo and a shape check, not the final model (section 12)
+- ChatGPT suggested a Random Forest: testable, but not tested yet. Tested here: a larger alpha, a common suggestion
+- Test: current pipeline vs model__alpha=1000, same 5 KFold folds (shuffle, seed from config.json), training set only, RMSE in dollars
+- Rule, written before the run: accept only if the mean CV RMSE drops by more than the current fold-to-fold standard deviation
+- Any suggestion that touches the test set is rejected without a run: the test set is used once, in section 9
+- Results, copied from the output of `python house_price_pipeline.py`:
+
+| Pipeline | model__alpha | CV RMSE mean | CV RMSE std |
+|---|---|---|---|
+| Current | 10 | $72,345 | $2,389 |
+| AI suggestion | 1000 | $74,495 | $1,690 |
+
+Decision: REJECT (gain $-2,150, spread $2,389)

@@ -53,6 +53,37 @@ def set_seed(seed):
     np.random.seed(seed)
 
 
+def ai_review(config):
+    """Test one AI suggestion against the current pipeline on the same folds."""
+    seed = config["seed"]
+    set_seed(seed)
+    df = load_data()
+    df = add_rule_columns(df)
+    df = add_simulated_gaps(df, seed)
+    X, y = split_features_target(df)
+    X_train, _, y_train, _ = split_data(X, y, config)
+    cv = KFold(n_splits=config["n_splits"], shuffle=True, random_state=seed)  # shared folds
+    current = build_pipeline(seed, alpha=10)  # best alpha from the tuning
+    suggested = clone(current).set_params(model__alpha=1000.0)
+    current_rmse = -cross_val_score(
+        current, X_train, y_train, cv=cv, scoring="neg_root_mean_squared_error"
+    ) * 100_000
+    suggested_rmse = -cross_val_score(
+        suggested, X_train, y_train, cv=cv, scoring="neg_root_mean_squared_error"
+    ) * 100_000
+    # Decide with the numbers: the gain must beat the fold-to-fold spread.
+    gain = current_rmse.mean() - suggested_rmse.mean()
+    spread = current_rmse.std()
+    decision = "ACCEPT for the next version" if gain > spread else "REJECT"
+    print()
+    print("| Pipeline | model__alpha | CV RMSE mean | CV RMSE std |")
+    print("|---|---|---|---|")
+    print(f"| Current | 10 | ${current_rmse.mean():,.0f} | ${current_rmse.std():,.0f} |")
+    print(f"| AI suggestion | 1000 | ${suggested_rmse.mean():,.0f} | ${suggested_rmse.std():,.0f} |")
+    print()
+    print(f"Decision: {decision} (gain ${gain:,.0f}, spread ${spread:,.0f})")
+
+
 def predict_price(model, row):
     """Predict one district's median house value in dollars."""
     # Caution: no error does not mean a reliable prediction.
@@ -583,3 +614,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    ai_review(load_config())
