@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.datasets import fetch_california_housing
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.base import clone
 from sklearn.metrics import root_mean_squared_error
 from sklearn.model_selection import cross_val_predict
@@ -46,6 +47,43 @@ def load_config(path="config.json"):
 def set_seed(seed):
     """Fix NumPy's random generator so every run gives the same numbers."""
     np.random.seed(seed)
+
+
+# RULE: X_test and y_test are used once, here, after every decision is made.
+def final_test(best_model, X_train, y_train, test_set):
+    """Score the baseline and the final model on the test set, once."""
+    X_test, y_test = test_set
+    baseline = DummyRegressor(strategy="mean")
+    baseline.fit(X_train, y_train)
+
+    results = {}
+    for name, model in [("baseline", baseline), ("final model", best_model)]:
+        pred = model.predict(X_test)
+        rmse = np.sqrt(mean_squared_error(y_test, pred))
+        mae = mean_absolute_error(y_test, pred)
+        r2 = r2_score(y_test, pred)
+
+        residuals = y_test - pred
+        rmse_np = np.sqrt(np.mean(residuals ** 2))
+        mae_np = np.mean(np.abs(residuals))
+        assert np.isclose(rmse, rmse_np) and np.isclose(mae, mae_np), "Metric check failed"
+        results[name] = {"rmse": rmse, "mae": mae, "r2": r2, "rmse_np": rmse_np, "mae_np": mae_np}
+
+    dollars = 100_000
+    print()
+    print("Final test (one time):")
+    print(f"{'model':<12}{'RMSE ($)':>12}{'MAE ($)':>12}{'R2':>8}{'RMSE np ($)':>14}{'MAE np ($)':>13}")
+    for name, m in results.items():
+        print(f"{name:<12}{m['rmse'] * dollars:>12,.0f}{m['mae'] * dollars:>12,.0f}{m['r2']:>8.3f}"
+              f"{m['rmse_np'] * dollars:>14,.0f}{m['mae_np'] * dollars:>13,.0f}")
+
+    base_rmse = results["baseline"]["rmse"]
+    model_rmse = results["final model"]["rmse"]
+    improvement = (base_rmse - model_rmse) / base_rmse * 100
+    threshold = 20  # from the acceptance checklist in README.md
+    verdict = "PASS" if improvement >= threshold else "FAIL"
+    print(f"Improvement over baseline: {improvement:.1f}% (threshold {threshold}%) -> {verdict}")
+    return results["final model"]
 
 
 def segment_table(analysis, column, min_n=100):
@@ -454,6 +492,9 @@ def main():
     errors = analyse_errors(search.best_estimator_, X_train, y_train, cv)
     plot_residuals(errors)
     zone_table = analyse_segments(X_train, y_train, errors["predicted"])
+
+    test_set = (X_test, y_test)
+    test_metrics = final_test(search.best_estimator_, X_train, y_train, test_set)
 
 
 if __name__ == "__main__":
