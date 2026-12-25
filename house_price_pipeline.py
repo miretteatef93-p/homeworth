@@ -5,6 +5,15 @@ import json
 import numpy as np
 import pandas as pd
 from sklearn.datasets import fetch_california_housing
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import (
+    OneHotEncoder,
+    OrdinalEncoder,
+    PolynomialFeatures,
+    StandardScaler,
+)
 from sklearn.dummy import DummyRegressor
 from sklearn.model_selection import KFold, cross_val_score
 from sklearn.model_selection import train_test_split
@@ -13,6 +22,8 @@ TARGET = "MedHouseVal"
 NUMERIC_COLS = ["MedInc", "HouseAge", "AveRooms", "AveBedrms",
                 "Population", "AveOccup", "Latitude", "Longitude"]
 CATEGORICAL_COLS = ["house_age_group", "lat_zone"]
+GEO_COLS = ["lat_zone"]
+AGE_COLS = ["house_age_group"]
 
 AGE_BINS = [-np.inf, 15, 35, np.inf]
 AGE_LABELS = ["new", "mid", "old"]
@@ -29,6 +40,30 @@ def load_config(path="config.json"):
 def set_seed(seed):
     """Fix NumPy's random generator so every run gives the same numbers."""
     np.random.seed(seed)
+
+
+def check_columns_covered(X):
+    """Stop if a column of X is in none of the three lists."""
+    covered = set(NUMERIC_COLS + GEO_COLS + AGE_COLS)
+    missing = [col for col in X.columns if col not in covered]
+    print("Columns not in any list:", missing)
+    assert not missing, f"Add these columns to a list: {missing}"
+
+
+def build_preprocessor():
+    """One branch per column group: num, geo and age."""
+    numeric = Pipeline([("impute", SimpleImputer(strategy="median")),
+                        ("poly", PolynomialFeatures(degree=1, include_bias=False)),
+                        ("scale", StandardScaler())])
+    geo = Pipeline([("impute", SimpleImputer(strategy="most_frequent")),
+                    ("onehot", OneHotEncoder(handle_unknown="ignore"))])
+    age = Pipeline([("impute", SimpleImputer(strategy="most_frequent")),
+                    ("ordinal", OrdinalEncoder(categories=[["new", "mid", "old"]]))])
+    return ColumnTransformer([
+        ("num", numeric, NUMERIC_COLS),
+        ("geo", geo, GEO_COLS),
+        ("age", age, AGE_COLS),
+    ], remainder="drop")
 
 
 def make_cv(config):
@@ -149,6 +184,16 @@ def main():
         "cv_rmse": mean_rmse,
         "cv_std": std_rmse,
     })
+
+    preprocessor = build_preprocessor()
+    preprocessor.fit(X_train)
+    Xt_train = preprocessor.transform(X_train)
+    print("Transformed train shape:", Xt_train.shape)
+    print("Feature names:", list(preprocessor.get_feature_names_out()))
+    check_columns_covered(X_train)
+    age_order = preprocessor.named_transformers_["age"].named_steps["ordinal"].categories_
+    print("Age order:", age_order)
+    print("Missing after transform:", np.isnan(Xt_train).sum())
 
 
 if __name__ == "__main__":
