@@ -15,6 +15,7 @@ from sklearn.preprocessing import (
     StandardScaler,
 )
 from sklearn.dummy import DummyRegressor
+from sklearn.linear_model import Ridge
 from sklearn.model_selection import KFold, cross_val_score
 from sklearn.model_selection import train_test_split
 
@@ -40,6 +41,25 @@ def load_config(path="config.json"):
 def set_seed(seed):
     """Fix NumPy's random generator so every run gives the same numbers."""
     np.random.seed(seed)
+
+
+def build_pipeline(preprocessor, seed):
+    """Chain the preprocessor and Ridge so every fitted step stays inside one Pipeline."""
+    return Pipeline([
+        ("prep", preprocessor),
+        ("model", Ridge(alpha=1.0, random_state=seed)),
+    ])
+
+
+def check_scaler_mean(pipe, numeric_cols, X_train, X_all):
+    """Compare the MedInc mean stored in the scaler with the training mean."""
+    num_branch = pipe.named_steps["prep"].named_transformers_["num"]
+    scaler = num_branch.named_steps["scale"]
+    idx = numeric_cols.index("MedInc")
+    print("Missing MedInc in X_train:", X_train["MedInc"].isna().sum())
+    print(f"Scaler mean_ [MedInc]: {scaler.mean_[idx]:.6f}")
+    print(f"X_train mean [MedInc]: {X_train['MedInc'].mean():.6f}")
+    print(f"All rows mean [MedInc]: {X_all['MedInc'].mean():.6f}")
 
 
 def check_columns_covered(X):
@@ -194,6 +214,15 @@ def main():
     age_order = preprocessor.named_transformers_["age"].named_steps["ordinal"].categories_
     print("Age order:", age_order)
     print("Missing after transform:", np.isnan(Xt_train).sum())
+
+    ridge_pipe = build_pipeline(preprocessor, config["seed"])
+    ridge_pipe.fit(X_train, y_train)
+    print(ridge_pipe)
+
+    ridge_rmse, ridge_std = cv_rmse(ridge_pipe, X_train, y_train, cv)
+    print(f"Ridge pipeline CV RMSE: {ridge_rmse:.4f} (about ${ridge_rmse * 100_000:,.0f})")
+    results.append({"model": "Ridge pipeline", "cv_rmse": ridge_rmse, "cv_std": ridge_std})
+    check_scaler_mean(ridge_pipe, NUMERIC_COLS, X_train, X)
 
 
 if __name__ == "__main__":
