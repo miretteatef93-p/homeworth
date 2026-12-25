@@ -1,0 +1,47 @@
+{
+  "run_name": "run_01",
+  "seed": 42,
+  "config": {
+    "seed": 42,
+    "test_size": 0.2,
+    "n_splits": 5,
+    "param_grid": {
+      "model__alpha": [
+        0.01,
+        0.1,
+        1,
+        10,
+        100,
+        1000
+      ],
+      "prep__num__poly__degree": [
+        1,
+        2
+      ]
+    },
+    "run_name": "run_01"
+  },
+  "best_params": {
+    "model__alpha": 10,
+    "prep__num__poly__degree": 1
+  },
+  "cv_metrics": {
+    "rmse_dollars": 72344.63948706407,
+    "rmse_std_dollars": 2388.527053661321
+  },
+  "cv_fold_rmse_dollars": [
+    76546.18681589598,
+    71588.92913053904,
+    69524.42824616187,
+    73069.11011920053,
+    70994.54312352292
+  ],
+  "test_metrics": {
+    "rmse": 0.7344901983228149,
+    "mae": 0.5328767301468332,
+    "r2": 0.588314899859368,
+    "rmse_np": 0.7344901983228149,
+    "mae_np": 0.5328767301468332
+  },
+  "sklearn_version": "1.10.0"
+}

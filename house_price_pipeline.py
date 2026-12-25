@@ -1,9 +1,13 @@
 """HomeWorth Price Estimator: a leakage-safe house price pipeline."""
 
 import json
+import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import joblib
+import sklearn
 import matplotlib.pyplot as plt
 from sklearn.datasets import fetch_california_housing
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
@@ -47,6 +51,44 @@ def load_config(path="config.json"):
 def set_seed(seed):
     """Fix NumPy's random generator so every run gives the same numbers."""
     np.random.seed(seed)
+
+
+def plain_number(value):
+    """Turn a NumPy number into a plain Python int or float."""
+    if isinstance(value, (int, np.integer)):
+        return int(value)
+    return float(value)
+
+
+def build_metrics(config, search, test_metrics):
+    """Collect the settings, results and versions of one run."""
+    best = search.best_index_
+    folds = [f"split{i}_test_score" for i in range(config["n_splits"])]
+    return {
+        "run_name": config["run_name"],
+        "seed": config["seed"],
+        "config": config,
+        "best_params": {k: plain_number(v) for k, v in search.best_params_.items()},
+        "cv_metrics": {
+            "rmse_dollars": float(-search.cv_results_["mean_test_score"][best] * 100_000),
+            "rmse_std_dollars": float(search.cv_results_["std_test_score"][best] * 100_000),
+        },
+        "cv_fold_rmse_dollars": [
+            float(-search.cv_results_[c][best] * 100_000) for c in folds
+        ],
+        "test_metrics": {k: plain_number(v) for k, v in test_metrics.items()},
+        "sklearn_version": sklearn.__version__,
+    }
+
+
+def save_run(pipeline, metrics, config):
+    """Save the fitted pipeline and its metrics in the run folder."""
+    run_dir = Path("runs") / config["run_name"]
+    run_dir.mkdir(parents=True, exist_ok=True)
+    joblib.dump(pipeline, run_dir / "model.joblib")
+    with open(run_dir / "metrics.json", "w", encoding="utf-8") as f:
+        json.dump(metrics, f, indent=2)
+    return run_dir
 
 
 # RULE: X_test and y_test are used once, here, after every decision is made.
@@ -400,6 +442,7 @@ def add_simulated_gaps(df, seed, fraction=0.03):
 
 
 def main():
+    start = time.perf_counter()
     pd.set_option("display.max_columns", None)
     pd.set_option("display.width", 120)
     config = load_config()
@@ -495,6 +538,15 @@ def main():
 
     test_set = (X_test, y_test)
     test_metrics = final_test(search.best_estimator_, X_train, y_train, test_set)
+
+    metrics = build_metrics(config, search, test_metrics)
+    run_dir = save_run(search.best_estimator_, metrics, config)
+    print("Saved run to:", run_dir)
+    for name, value in metrics["cv_metrics"].items():
+        print(f"CV {name}: {value:.4f}")
+    for name, value in metrics["test_metrics"].items():
+        print(f"Test {name}: {value:.4f}")
+    print(f"Run time: {time.perf_counter() - start:.1f} s")
 
 
 if __name__ == "__main__":
