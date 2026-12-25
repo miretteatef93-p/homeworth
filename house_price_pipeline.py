@@ -93,12 +93,29 @@ def leakage_demo(config):
     print(f"Gap (safe - leaky): {gap:.4f} (about ${gap * 100_000:,.0f})")
 
 
-def build_pipeline(preprocessor, seed):
+def build_pipeline(seed, degree=1, alpha=1.0):
     """Chain the preprocessor and Ridge so every fitted step stays inside one Pipeline."""
     return Pipeline([
-        ("prep", preprocessor),
-        ("model", Ridge(alpha=1.0, random_state=seed)),
+        ("prep", build_preprocessor(degree)),
+        ("model", Ridge(alpha=alpha, random_state=seed)),
     ])
+
+
+def compare_models(X_train, y_train, cv, seed):
+    """Score every candidate on the same folds."""
+    candidates = {
+        "Baseline (mean)": DummyRegressor(strategy="mean"),
+        "Ridge (degree 1)": build_pipeline(seed, degree=1),
+        "Ridge + poly (degree 2)": build_pipeline(seed, degree=2),
+    }
+    rows = []
+    for name, model in candidates.items():
+        mean_rmse, std_rmse = cv_rmse(model, X_train, y_train, cv)
+        rows.append({"model": name, "mean_rmse": mean_rmse, "std_rmse": std_rmse})
+    table = pd.DataFrame(rows).set_index("model")
+    table["mean_rmse_usd"] = (table["mean_rmse"] * 100_000).round().astype(int)
+    table["std_rmse_usd"] = (table["std_rmse"] * 100_000).round().astype(int)
+    return table
 
 
 def check_scaler_mean(pipe, numeric_cols, X_train, X_all):
@@ -120,10 +137,10 @@ def check_columns_covered(X):
     assert not missing, f"Add these columns to a list: {missing}"
 
 
-def build_preprocessor():
+def build_preprocessor(degree=1):
     """One branch per column group: num, geo and age."""
     numeric = Pipeline([("impute", SimpleImputer(strategy="median")),
-                        ("poly", PolynomialFeatures(degree=1, include_bias=False)),
+                        ("poly", PolynomialFeatures(degree=degree, include_bias=False)),
                         ("scale", StandardScaler())])
     geo = Pipeline([("impute", SimpleImputer(strategy="most_frequent")),
                     ("onehot", OneHotEncoder(handle_unknown="ignore"))])
@@ -266,7 +283,7 @@ def main():
     print("Age order:", age_order)
     print("Missing after transform:", np.isnan(Xt_train).sum())
 
-    ridge_pipe = build_pipeline(preprocessor, config["seed"])
+    ridge_pipe = build_pipeline(config["seed"])
     ridge_pipe.fit(X_train, y_train)
     print(ridge_pipe)
 
@@ -274,6 +291,19 @@ def main():
     print(f"Ridge pipeline CV RMSE: {ridge_rmse:.4f} (about ${ridge_rmse * 100_000:,.0f})")
     results.append({"model": "Ridge pipeline", "cv_rmse": ridge_rmse, "cv_std": ridge_std})
     check_scaler_mean(ridge_pipe, NUMERIC_COLS, X_train, X)
+
+    table = compare_models(X_train, y_train, cv, config["seed"])
+    print(table.round(3).to_string())
+
+    base = table.loc["Baseline (mean)", "mean_rmse"]
+    ridge = table.loc["Ridge (degree 1)"]
+    poly = table.loc["Ridge + poly (degree 2)"]
+    improvement = (base - ridge["mean_rmse"]) / base * 100
+    gap = ridge["mean_rmse"] - poly["mean_rmse"]
+    spread = max(ridge["std_rmse"], poly["std_rmse"])
+    chosen = "Ridge + poly (degree 2)" if gap > spread else "Ridge (degree 1)"
+    print(f"Ridge improvement over baseline: {improvement:.1f}%")
+    print(f"Gap: {gap:.3f}  Spread: {spread:.3f}  Candidate to tune: {chosen}")
 
 
 if __name__ == "__main__":
