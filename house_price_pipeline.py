@@ -5,6 +5,7 @@ import json
 import numpy as np
 import pandas as pd
 from sklearn.datasets import fetch_california_housing
+from sklearn.model_selection import GridSearchCV
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
@@ -41,6 +42,49 @@ def load_config(path="config.json"):
 def set_seed(seed):
     """Fix NumPy's random generator so every run gives the same numbers."""
     np.random.seed(seed)
+
+
+def count_fits(param_grid, n_splits):
+    """Combinations in the grid times the number of folds."""
+    combinations = 1
+    for values in param_grid.values():
+        combinations *= len(values)
+    return combinations * n_splits
+
+
+def check_edges(param_grid, best_params):
+    """Say if a best value is the first or last value of its range."""
+    for name, values in param_grid.items():
+        best = best_params[name]
+        if len(values) < 3:
+            print(f"NOTE: {name}={best}, only {len(values)} values: edge check has no meaning")
+        elif best in (values[0], values[-1]):
+            print(f"EDGE: {name}={best} is at the edge of {values}: widen the range")
+        else:
+            print(f"OK: {name}={best} is inside {values}")
+
+
+def tune_model(pipeline, X_train, y_train, cv, config):
+    """Search the whole Pipeline on the training set only."""
+    param_grid = config["param_grid"]
+    print("Tunable names:", sorted(
+        n for n in pipeline.get_params().keys() if n.endswith(("alpha", "degree"))))
+    n_fits = count_fits(param_grid, config["n_splits"])
+    print("Fits to run:", n_fits)
+    print(f"Tuning on {len(X_train)} training rows only")
+    search = GridSearchCV(
+        pipeline,
+        param_grid=param_grid,
+        cv=cv,
+        scoring="neg_root_mean_squared_error",
+        n_jobs=-1,
+    )
+    search.fit(X_train, y_train)
+    best_rmse = -1 * search.best_score_ * 100_000
+    print("Best params:", search.best_params_)
+    print(f"Best CV RMSE: ${best_rmse:,.0f}")
+    check_edges(param_grid, search.best_params_)
+    return search
 
 
 def leakage_demo(config):
@@ -304,6 +348,8 @@ def main():
     chosen = "Ridge + poly (degree 2)" if gap > spread else "Ridge (degree 1)"
     print(f"Ridge improvement over baseline: {improvement:.1f}%")
     print(f"Gap: {gap:.3f}  Spread: {spread:.3f}  Candidate to tune: {chosen}")
+
+    search = tune_model(ridge_pipe, X_train, y_train, cv, config)
 
 
 if __name__ == "__main__":
