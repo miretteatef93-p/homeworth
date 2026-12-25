@@ -112,3 +112,19 @@ On average the model over-predicts this segment by $25,762.
 It has n = 484 training rows, which is large enough to trust.
 
 price_band is built from the target for this analysis only. It is never a model feature.
+
+## 9. Predict a new district
+
+Run the demo after `python house_price_pipeline.py` has saved the model:
+
+```bash
+python -c "from house_price_pipeline import demo_incomplete_row; demo_incomplete_row()"
+```
+
+The row must follow these rules:
+
+- Every feature column is there, with the same name.
+- An unknown value is `np.nan`. Never drop the column.
+- An unseen category becomes all zeros.
+
+These predictions need a human review before any decision.

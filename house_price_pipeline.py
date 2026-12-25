@@ -53,6 +53,38 @@ def set_seed(seed):
     np.random.seed(seed)
 
 
+def predict_price(model, row):
+    """Predict one district's median house value in dollars."""
+    # Caution: no error does not mean a reliable prediction.
+    # With missing or unseen values, the model is only guessing.
+    X_new = pd.DataFrame([row])
+    raw = model.predict(X_new)[0]
+    # The target is in units of $100,000, so convert to dollars
+    return raw * 100_000
+
+
+def demo_incomplete_row():
+    """Predict a district with a missing value and an unseen zone."""
+    config = load_config()
+    model_path = Path("runs") / config["run_name"] / "model.joblib"
+    model = joblib.load(model_path)
+    row = {
+        "MedInc": 4.5,
+        "HouseAge": 30.0,
+        "AveRooms": 5.5,
+        "AveBedrms": np.nan,  # unknown value
+        "Population": 1200.0,
+        "AveOccup": 2.8,
+        "Latitude": 38.6,
+        "Longitude": -121.5,
+    }
+    # Same fixed thresholds as in training
+    row = add_rule_columns(pd.DataFrame([row])).iloc[0].to_dict()
+    row["lat_zone"] = "far_north"  # never seen in training
+    price = predict_price(model, row)
+    print(f"Predicted value: ${price:,.0f}")
+
+
 def plain_number(value):
     """Turn a NumPy number into a plain Python int or float."""
     if isinstance(value, (int, np.integer)):
