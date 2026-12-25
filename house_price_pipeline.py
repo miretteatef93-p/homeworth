@@ -5,6 +5,8 @@ import json
 import numpy as np
 import pandas as pd
 from sklearn.datasets import fetch_california_housing
+from sklearn.dummy import DummyRegressor
+from sklearn.model_selection import KFold, cross_val_score
 from sklearn.model_selection import train_test_split
 
 TARGET = "MedHouseVal"
@@ -27,6 +29,20 @@ def load_config(path="config.json"):
 def set_seed(seed):
     """Fix NumPy's random generator so every run gives the same numbers."""
     np.random.seed(seed)
+
+
+def make_cv(config):
+    """Return one shared, seeded KFold."""
+    n_splits = config["n_splits"]
+    seed = config["seed"]
+    return KFold(n_splits=n_splits, shuffle=True, random_state=seed)
+
+
+def cv_rmse(model, X, y, cv):
+    """Return the mean and std of the cross-validated RMSE."""
+    scores = cross_val_score(model, X, y, cv=cv, scoring="neg_root_mean_squared_error")
+    rmse = -scores
+    return rmse.mean(), rmse.std()
 
 
 def split_features_target(df):
@@ -85,6 +101,8 @@ def main():
     config = load_config()
     set_seed(config["seed"])
     print("Config:", config)
+    cv = make_cv(config)
+    results = []
     df = load_data()
     print("Shape:", df.shape)
     print(df.head())
@@ -120,6 +138,17 @@ def main():
     print("X_train:", X_train.shape, "X_test:", X_test.shape)
     print("y_train:", y_train.shape, "y_test:", y_test.shape)
     print("First test rows:", X_test.index[:3].tolist())
+
+    baseline = DummyRegressor(strategy="mean")
+    mean_rmse, std_rmse = cv_rmse(baseline, X_train, y_train, cv)
+    print(f"Baseline (mean) CV RMSE: {mean_rmse:.3f} +/- {std_rmse:.3f} (x $100,000)")
+    print(f"  = about ${mean_rmse * 100_000:,.0f} +/- ${std_rmse * 100_000:,.0f}")
+    # Every model reuses the same cv object: same folds, same seed.
+    results.append({
+        "model": "Baseline (mean)",
+        "cv_rmse": mean_rmse,
+        "cv_std": std_rmse,
+    })
 
 
 if __name__ == "__main__":
