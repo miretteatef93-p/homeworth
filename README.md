@@ -87,3 +87,28 @@ Columns, Ridge alpha and folds are the same in both versions. Only where the imp
 | Gap (safe - leaky) | -0.0001 | $-15 |
 
 The gap is tiny here. We still trust the safe number: nothing from outside the training folds was used to get it. Other steps, such as feature selection before the split, can leak much more.
+
+## 8. Error analysis
+
+Computed from out-of-fold predictions on the 16,512 training rows only. The test set is not used here.
+
+Residual = actual - predicted, in dollars. A positive bias means the model under-predicts.
+
+### Errors by lat_zone
+
+```text
+             n  MAE_usd  bias_usd trust
+lat_zone                               
+missing    484  62576.0  -25762.0    ok
+south     8459  54987.0    1500.0    ok
+north     4800  51740.0      76.0    ok
+central   2769  45869.0     -62.0    ok
+```
+
+### Finding
+
+Finding: the weakest lat_zone is 'missing', with an MAE of $62,576.
+On average the model over-predicts this segment by $25,762.
+It has n = 484 training rows, which is large enough to trust.
+
+price_band is built from the target for this analysis only. It is never a model feature.

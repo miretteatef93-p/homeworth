@@ -48,6 +48,68 @@ def set_seed(seed):
     np.random.seed(seed)
 
 
+def segment_table(analysis, column, min_n=100):
+    """n, MAE and bias (mean residual) per segment, in dollars."""
+    groups = analysis.groupby(column, observed=True)
+    table = pd.DataFrame({
+        "n": groups.size(),
+        "MAE_usd": groups["abs_error"].mean() * 100_000,
+        "bias_usd": groups["residual"].mean() * 100_000,
+    })
+    table["trust"] = np.where(table["n"] >= min_n, "ok", "small n")
+    return table.round(0).sort_values("MAE_usd", ascending=False)
+
+
+def analyse_segments(X_train, y_train, oof_pred, min_n=100):
+    """Segment error tables from out-of-fold residuals, training rows only."""
+    analysis = X_train.copy()  # analysis only: X_train itself never changes
+    analysis["actual"] = y_train
+    analysis["predicted"] = oof_pred
+    analysis["lat_zone"] = analysis["lat_zone"].astype("object").fillna("missing")
+    analysis["residual"] = analysis["actual"] - analysis["predicted"]
+    analysis["abs_error"] = analysis["residual"].abs()
+
+    zone_table = segment_table(analysis, "lat_zone", min_n)
+    print()
+    print("Errors by lat_zone (out-of-fold, training rows, USD):")
+    print(zone_table)
+    print("Rows in table:", zone_table["n"].sum(), "| training rows:", len(analysis))
+    assert zone_table["n"].sum() == len(analysis), "Segment counts do not add up"
+
+    # Analysis only: built from the actual target, so it is NEVER a model feature.
+    band_edges = [0, 1, 2, 3, 4, 5.1]
+    band_names = ["under_100k", "100k_200k", "200k_300k", "300k_400k", "400k_plus"]
+    analysis["price_band"] = pd.cut(analysis["actual"], bins=band_edges, labels=band_names)
+    print()
+    print("Errors by price band (analysis only, USD):")
+    print(segment_table(analysis, "price_band", min_n))
+    assert "price_band" not in X_train.columns, "price_band must never be a feature"
+
+    cap = analysis["actual"].max()
+    at_cap = analysis["actual"] == cap
+    cap_bias = analysis.loc[at_cap, "residual"].mean() * 100_000
+    print()
+    print(f"Rows at the cap ({cap}): {at_cap.sum()} of {len(analysis)}")
+    print(f"Mean residual at the cap: ${cap_bias:,.0f}")
+    print("Capped rows per lat_zone:")
+    print(analysis.loc[at_cap, "lat_zone"].value_counts())
+
+    cross = segment_table(analysis, ["lat_zone", "price_band"], min_n)
+    print()
+    print("Smallest lat_zone x price_band cells:")
+    print(cross.sort_values("n").head(5))
+
+    weakest = zone_table.index[0]
+    row = zone_table.loc[weakest]
+    direction = "under-predicts" if row["bias_usd"] > 0 else "over-predicts"
+    trusted = "large enough to trust" if row["n"] >= min_n else "too small to trust"
+    print()
+    print(f"Finding: the weakest lat_zone is '{weakest}', with an MAE of ${row['MAE_usd']:,.0f}.")
+    print(f"On average the model {direction} this segment by ${abs(row['bias_usd']):,.0f}.")
+    print(f"It has n = {row['n']:,.0f} training rows, which is {trusted}.")
+    return zone_table
+
+
 def analyse_errors(model, X_train, y_train, cv):
     """Compute out-of-fold residuals on the training set and verify RMSE."""
     oof_pred = cross_val_predict(clone(model), X_train, y_train, cv=cv)
@@ -391,6 +453,7 @@ def main():
     print(f"Tuned CV RMSE (mean of {config['n_splits']} folds): {-search.best_score_:.4f}")
     errors = analyse_errors(search.best_estimator_, X_train, y_train, cv)
     plot_residuals(errors)
+    zone_table = analyse_segments(X_train, y_train, errors["predicted"])
 
 
 if __name__ == "__main__":
