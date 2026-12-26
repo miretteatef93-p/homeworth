@@ -510,7 +510,7 @@ def main():
     pd.set_option("display.width", 120)
     config = load_config()
     set_seed(config["seed"])
-    print("Config:", config)
+    print("Run name:", config["run_name"])
     leakage_demo(config)  # teaching demo: prints numbers only
     cv = make_cv(config)
     results = []

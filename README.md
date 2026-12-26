@@ -19,11 +19,11 @@ It estimates 1990 district medians: a practice model, not a pricing tool.
 
 ## 2. Acceptance checklist
 
-- [ ] Test RMSE at least 20% lower than the baseline on the same test set
-- [ ] Test set used exactly once, at the end
-- [ ] Every fitted step inside one Pipeline
-- [ ] Two runs print identical metrics
-- [ ] Reloaded model gives identical predictions
+- [x] Test RMSE at least 20% lower than the baseline on the same test set. Evidence: final_test prints $114,486 -> $73,449 (35.8% lower), saved in metrics.json
+- [x] Test set used exactly once, at the end. Evidence: only final_test receives X_test
+- [x] Every fitted step inside one Pipeline. Evidence: leakage audit, section 12
+- [x] Two runs print identical metrics. Evidence: fresh clone + fresh venv = same numbers as this README
+- [x] Reloaded model gives identical predictions. Evidence: check_model.py prints True
 
 ## 3. Project structure
 
